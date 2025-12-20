@@ -90,7 +90,27 @@ def count_each_day(member, emoji_to_count):
 
     print('caca')
 
-
+def count_emoji_in_range(file_path, emoji, start_date_str, end_date_str, member=None):
+    """Compte les occurrences de `emoji` entre `start_date_str` et `end_date_str` (inclus).
+    Si `member` est fourni, ne compte que les lignes contenant ce membre.
+    """
+    start = datetime.strptime(start_date_str, '%d/%m/%Y')
+    end = datetime.strptime(end_date_str, '%d/%m/%Y')
+    count = 0
+    with open(file_path, 'r', encoding='utf-8') as f:
+        for line in f:
+            m = re.match(r'(\d{1,2}/\d{1,2}/\d{4})', line)
+            if not m:
+                continue
+            try:
+                d = datetime.strptime(m.group(1), '%d/%m/%Y')
+            except ValueError:
+                continue
+            if start <= d <= end:
+                if member is None or member in line:
+                    # compte toutes les occurrences dans la ligne
+                    count += len(re.findall(re.escape(emoji), line))
+    return count
 
 
 
@@ -103,7 +123,14 @@ file_path = 'Discussion WhatsApp avec La communauté.txt'
 #     file.writelines(content[2:])
 
 emoji_to_count = '💩'
-member_to_count = ['Jordan Litaud', 'Xavier Sidambarompoulé', 'Maxime Picard', 'Kévin Champeroux', 'Florian']
+member_to_count = ['Xavier Sidambarompoulé', 'Kévin Champeroux', 'Jonathan']
+
+
+annual_start = '12/12/2024'
+annual_end = '12/12/2025'
+
+annual_total = count_emoji_in_range(file_path, emoji_to_count, annual_start, annual_end)
+days = (datetime.strptime(annual_end, '%d/%m/%Y') - datetime.strptime(annual_start, '%d/%m/%Y')).days + 1
 
 days_difference = count_days()
 total_occurrences = count_emoji_occurrences(file_path, emoji_to_count)
@@ -113,6 +140,7 @@ for member in member_to_count:
     member_occurrences = count_member_emoji_occurrences(file_path, member, emoji_to_count)
     member_dict[member]=member_occurrences
     count_each_day(member, emoji_to_count)
+    days_difference = 365
     print(f"Nombre d'occurrences de {emoji_to_count} pour {member}: {member_occurrences}, soit {member_occurrences / days_difference :.2f} cacas par jour")
 
 print(f"Nombre total d'occurrences de {emoji_to_count}: {total_occurrences}")
