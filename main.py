@@ -407,6 +407,14 @@ if __name__ == '__main__':
 )
 DATE_FORMAT = '%d/%m/%Y'
 
+# Alias par défaut : numéros de téléphone de la discussion -> prénoms
+DEFAULT_ALIASES = {
+    '+33 6 75 55 83 57': 'Florian',
+    '+33 7 72 30 68 52': 'Jonathan',
+    '+33 6 69 78 49 12': 'Pierre',
+    '+33 6 67 82 78 25': 'Simon',
+}
+
 
 def parse_messages(file_path):
     """Lit l'export une seule fois et retourne une liste de (date, auteur, message).
@@ -438,10 +446,13 @@ def parse_messages(file_path):
 
 
 def apply_aliases(messages, aliases):
-    """Renomme les auteurs selon un dict {ancien_nom: nouveau_nom} (ex: "Vous" -> votre nom)."""
-    if not aliases:
-        return messages
-    return [(d, aliases.get(a, a), msg) for d, a, msg in messages]
+    """Renomme les auteurs selon un dict {ancien_nom: nouveau_nom}.
+
+    Les alias passés en argument (--alias) sont prioritaires sur DEFAULT_ALIASES.
+    """
+    merged = dict(DEFAULT_ALIASES)
+    merged.update(aliases or {})
+    return [(d, merged.get(a, a), msg) for d, a, msg in messages]
 
 
 def count_emoji(messages, emoji, member=None, start=None, end=None):
