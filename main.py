@@ -1,150 +1,133 @@
+#!/usr/bin/env python3
+"""Analyse d'un export de discussion WhatsApp : occurrences d'un emoji, par membre et par jour.
+
+Usage :
+    python main.py [fichier_export] [--emoji EMOJI] [--membres "Nom1,Nom2"]
+"""
+
+import argparse
 import re
+from collections import Counter, defaultdict
 from datetime import datetime
+
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
 
-def count_emoji_occurrences(file_path, emoji):
-    # Ouvrir le fichier en mode lecture
-    with open(file_path, 'r', encoding='utf-8') as file:
-        # Lire le contenu du fichier
-        content = file.read()
-
-    # Utiliser une expression régulière pour trouver tous les emojis dans le texte
-    emojis = re.findall(emoji, content)
-
-    # Retourner le nombre total d'occurrences d'emoji
-    return len(emojis)
-
-def count_member_emoji_occurrences(file_path, member, emoji):
-    # Ouvrir le fichier en mode lecture
-    with open(file_path, 'r', encoding='utf-8') as file:
-        # Lire le contenu du fichier
-        content = file.read()
-
-    # Utiliser une expression régulière pour extraire les messages du membre spécifié
-    member_messages = re.findall(f'{member}: (.*?)\n', content)
-
-    # Concaténer les messages du membre en une seule chaîne
-    member_messages_text = ' '.join(member_messages)
-
-    # Utiliser une expression régulière pour trouver tous les emojis dans les messages du membre
-    emojis_in_member_messages = re.findall(emoji, member_messages_text)
-
-    # Retourner le nombre d'occurrences d'emoji pour le membre spécifié
-    return len(emojis_in_member_messages)
-
-def count_days():
-#     Compte le nombre de jours entre le premier et le dernier message
-    with open('Discussion WhatsApp avec La communauté.txt', 'r', encoding='utf-8') as file:
-        content = file.read()
-    dates = re.findall(r'\d+/\d+/\d+', content)
-    date_format = '%d/%m/%Y'
-    dates = [datetime.strptime(date, date_format) for date in dates]
-    return (dates[-1] - dates[0]).days + 1
-
-def count_each_day(member, emoji_to_count):
-    #pour un member donné, cette fonction va inspecter le fichier et toutes ses lignes et si l'emoji emoji_to_count
-    # est présent, elle va récupérer la date du message qu'elle va stocker dans une liste list_dates et ajouter 1 à un
-    # compteur dans une liste compte_cacas. Si la date est déjà dans list_dates, on ajoute 1 au compteur correspondant
-    # dans compte_cacas. A la fin, on affiche les dates et le nombre de cacas pour chaque date.
-    with open('Discussion WhatsApp avec La communauté.txt', 'r', encoding='utf-8') as file:
-        content = file.readlines()
-    list_dates = []
-    compte_cacas = []
-    for line in content:
-        if member in line:
-            if emoji_to_count in line:
-                date = line.split(' ')[0]
-                if date in list_dates:
-                    compte_cacas[list_dates.index(date)] += 1
-                else:
-                    list_dates.append(date)
-                    compte_cacas.append(1)
-    for i in range(len(list_dates)):
-        print(f"{list_dates[i]}: {compte_cacas[i]} cacas")
-    plt.plot(list_dates, compte_cacas)
-    # ajoute en pointillés la moyenne de cacas par jour
-    plt.plot(list_dates, [sum(compte_cacas)/len(compte_cacas)]*len(compte_cacas), linestyle='--', color='green')
+# Format d'une ligne d'export WhatsApp : "12/12/2024, 21:03 - Auteur: message"
+LINE_RE = re.compile(
+    r'^(?P<date>\d{1,2}/\d{1,2}/\d{4}),\s*(?P<time>\d{1,2}:\d{2})\s*-\s*'
+    r'(?P<author>[^:]+):\s*(?P<msg>.*)$'
+)
+DATE_FORMAT = '%d/%m/%Y'
 
 
-
-
-    plt.subplots_adjust(bottom=0.25)
-    plt.gca().xaxis.set_major_locator(plt.MaxNLocator(10))
-    plt.xticks(rotation=45)
-
-    # Ajoute sur l'axe des ordonnées secondaire le nombre accumulé de cacas
-    ax2 = plt.gca().twinx()
-    ax2.plot(list_dates, [sum(compte_cacas[:i+1]) for i in range(len(compte_cacas))], color='red')
-    ax2.set_ylabel('Nombre accumulé de cacas')
-    ax2.tick_params(axis='y', labelcolor='red')
-    ax2.set_ylim(bottom=0)
-
-    plt.xlabel('Dates')
-    plt.ylabel('Nombre de cacas')
-    plt.title(f"Nombre de cacas par jour pour {member}")
-
-    # enregistrer le graphe dans un fichier png avec le nom du membre
-    plt.savefig(member+".png")
-    plt.show()
-    plt.close()
-
-    print('caca')
-
-def count_emoji_in_range(file_path, emoji, start_date_str, end_date_str, member=None):
-    """Compte les occurrences de `emoji` entre `start_date_str` et `end_date_str` (inclus).
-    Si `member` est fourni, ne compte que les lignes contenant ce membre.
-    """
-    start = datetime.strptime(start_date_str, '%d/%m/%Y')
-    end = datetime.strptime(end_date_str, '%d/%m/%Y')
-    count = 0
+def parse_messages(file_path):
+    """Lit l'export une seule fois et retourne une liste de (date, auteur, message)."""
+    messages = []
     with open(file_path, 'r', encoding='utf-8') as f:
         for line in f:
-            m = re.match(r'(\d{1,2}/\d{1,2}/\d{4})', line)
+            m = LINE_RE.match(line.strip())
             if not m:
-                continue
+                continue  # en-tête, messages multi-lignes, etc.
             try:
-                d = datetime.strptime(m.group(1), '%d/%m/%Y')
+                d = datetime.strptime(m.group('date'), DATE_FORMAT).date()
             except ValueError:
                 continue
-            if start <= d <= end:
-                if member is None or member in line:
-                    # compte toutes les occurrences dans la ligne
-                    count += len(re.findall(re.escape(emoji), line))
+            messages.append((d, m.group('author'), m.group('msg')))
+    return messages
+
+
+def count_emoji(messages, emoji, member=None, start=None, end=None):
+    """Compte les occurrences de l'emoji, éventuellement filtré par membre et période."""
+    emoji_re = re.compile(re.escape(emoji))
+    count = 0
+    for d, author, msg in messages:
+        if member is not None and author != member:
+            continue
+        if start is not None and not (start <= d <= end):
+            continue
+        count += len(emoji_re.findall(msg))
     return count
 
 
-
-# Exemple d'utilisation
-file_path = 'Discussion WhatsApp avec La communauté.txt'
-# # enlève les deux premières lignes de la discussion
-# with open(file_path, 'r', encoding='utf-8') as file:
-#     content = file.readlines()
-# with open(file_path, 'w', encoding='utf-8') as file:
-#     file.writelines(content[2:])
-
-emoji_to_count = '💩'
-member_to_count = ['Xavier Sidambarompoulé', 'Kévin Champeroux', 'Jonathan']
+def count_by_day(messages, emoji, member):
+    """Retourne un dict {date: nombre d'occurrences} pour un membre donné."""
+    emoji_re = re.compile(re.escape(emoji))
+    counts = defaultdict(int)
+    for d, author, msg in messages:
+        if author == member:
+            counts[d] += len(emoji_re.findall(msg))
+    return dict(sorted(counts.items()))
 
 
-annual_start = '12/12/2024'
-annual_end = '12/12/2025'
+def plot_member(counts_by_day, member, emoji):
+    """Trace le nombre d'occurrences par jour + cumul, et sauvegarde en PNG."""
+    if not counts_by_day:
+        print(f"Aucune occurrence pour {member}, graphique ignoré.")
+        return
+    dates = list(counts_by_day)
+    values = list(counts_by_day.values())
+    cumulative = []
+    total = 0
+    for v in values:
+        total += v
+        cumulative.append(total)
 
-annual_total = count_emoji_in_range(file_path, emoji_to_count, annual_start, annual_end)
-days = (datetime.strptime(annual_end, '%d/%m/%Y') - datetime.strptime(annual_start, '%d/%m/%Y')).days + 1
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.plot(dates, values, marker='o', label=f"{emoji} par jour")
+    ax.plot(dates, [total / len(values)] * len(values), linestyle='--',
+            color='green', label='Moyenne par jour')
+    ax.set_xlabel('Dates')
+    ax.set_ylabel(f"Nombre de {emoji}")
+    ax.set_title(f"Occurrences de {emoji} par jour pour {member}")
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=5, maxticks=10))
+    ax.tick_params(axis='x', rotation=45)
+    ax.legend(loc='upper left')
 
-days_difference = count_days()
-total_occurrences = count_emoji_occurrences(file_path, emoji_to_count)
+    ax2 = ax.twinx()
+    ax2.plot(dates, cumulative, color='red', label='Cumul')
+    ax2.set_ylabel('Nombre accumulé', color='red')
+    ax2.tick_params(axis='y', labelcolor='red')
+    ax2.set_ylim(bottom=0)
 
-member_dict = {}
-for member in member_to_count:
-    member_occurrences = count_member_emoji_occurrences(file_path, member, emoji_to_count)
-    member_dict[member]=member_occurrences
-    count_each_day(member, emoji_to_count)
-    days_difference = 365
-    print(f"Nombre d'occurrences de {emoji_to_count} pour {member}: {member_occurrences}, soit {member_occurrences / days_difference :.2f} cacas par jour")
-
-print(f"Nombre total d'occurrences de {emoji_to_count}: {total_occurrences}")
-print(member_dict)
+    fig.tight_layout()
+    safe_name = re.sub(r'[^\w\-.]', '_', member)
+    fig.savefig(f"{safe_name}.png", dpi=150)
+    print(f"Graphique sauvegardé : {safe_name}.png")
+    plt.close(fig)
 
 
+def main():
+    parser = argparse.ArgumentParser(description="Analyse d'emoji dans un export WhatsApp.")
+    parser.add_argument('file', nargs='?', default='Discussion WhatsApp avec La communauté.txt',
+                        help="Chemin du fichier d'export WhatsApp.")
+    parser.add_argument('--emoji', default='💩', help="Emoji à compter.")
+    parser.add_argument('--membres', default='Xavier Sidambarompoulé,Kévin Champeroux,Jonathan',
+                        help="Membres à analyser, séparés par des virgules.")
+    parser.add_argument('--debut', default=None, help="Date de début (JJ/MM/AAAA).")
+    parser.add_argument('--fin', default=None, help="Date de fin (JJ/MM/AAAA).")
+    args = parser.parse_args()
 
+    start = datetime.strptime(args.debut, DATE_FORMAT).date() if args.debut else None
+    end = datetime.strptime(args.fin, DATE_FORMAT).date() if args.fin else None
+
+    messages = parse_messages(args.file)
+    if not messages:
+        print("Aucun message parse : vérifiez le format du fichier.")
+        return
+
+    first, last = messages[0][0], messages[-1][0]
+    days = (last - first).days + 1
+    total = count_emoji(messages, args.emoji, start=start, end=end)
+    print(f"Période : {first.strftime(DATE_FORMAT)} -> {last.strftime(DATE_FORMAT)} ({days} jours)")
+    print(f"Total occurrences de {args.emoji} : {total}")
+
+    members = [m.strip() for m in args.membres.split(',') if m.strip()]
+    for member in members:
+        occurrences = count_emoji(messages, args.emoji, member=member, start=start, end=end)
+        print(f"  {member} : {occurrences}, soit {occurrences / days:.2f} par jour")
+        plot_member(count_by_day(messages, args.emoji, member), member, args.emoji)
+
+
+if __name__ == '__main__':
+    main()
