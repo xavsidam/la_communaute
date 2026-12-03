@@ -97,6 +97,91 @@ def plot_member(counts_by_day, member, emoji):
     plt.close(fig)
 
 
+def ask_study_period(messages):
+    """Demande la période d'étude à l'utilisateur, bornée par les dates extrêmes du fichier.
+
+    L'utilisateur peut appuyer sur Entrée pour valider une borne (par défaut : min/max du fichier).
+    """
+    dates = [d for d, _, _ in messages]
+    first, last = min(dates), max(dates)
+    fmt = DATE_FORMAT
+
+    print(f"Dates disponibles dans le fichier : "
+          f"{first.strftime(fmt)} -> {last.strftime(fmt)}")
+
+    def read_date(prompt, default):
+        while True:
+            raw = input(f"{prompt} [{default.strftime(fmt)}] : ").strip()
+            if not raw:
+                return default
+            try:
+                d = datetime.strptime(raw, fmt).date()
+            except ValueError:
+                print(f"  Date invalide, format attendu : {fmt}")
+                continue
+            if d < first or d > last:
+                print(f"  Hors bornes ({first.strftime(fmt)} -> {last.strftime(fmt)})")
+                continue
+            return d
+
+    print("Période d'étude (Entrée = valeur par défaut) :")
+    start = read_date("  Date de début", first)
+    while True:
+        end = read_date("  Date de fin  ", last)
+        if end >= start:
+            break
+        print("  La fin doit être postérieure au début, recommencez.")
+
+    return start, end
+
+
+def ask_members(messages, preselected=()):
+    """Affiche la liste des membres avec des cases à cocher (texte) et retourne la sélection.
+
+    L'utilisateur tape les numéros à (dé)cocher, séparés par des espaces,
+    puis 'q' ou Entrée pour valider.
+    """
+    authors = sorted({author for _, author, _ in messages})
+    if not authors:
+        print("Aucun membre trouvé dans le fichier.")
+        return []
+    selected = set(a for a in preselected if a in authors)
+
+    def render():
+        print()
+        for i, name in enumerate(authors, start=1):
+            box = "[x]" if name in selected else "[ ]"
+            print(f"  {i:>2}. {box} {name}")
+
+    print("Sélection des membres à analyser :")
+    while True:
+        render()
+        print("Numéros à (dé)cocher, 'a' = tout, 'n' = rien, Entrée pour valider :")
+        raw = input("> ").strip().lower()
+        if raw == "":
+            break
+        if raw == "a":
+            selected = set(authors)
+        elif raw == "n":
+            selected = set()
+        else:
+            for tok in raw.replace(",", " ").split():
+                if not tok.isdigit():
+                    print(f"  Entrée ignorée : {tok}")
+                    continue
+                i = int(tok)
+                if not 1 <= i <= len(authors):
+                    print(f"  Numéro hors liste : {i}")
+                    continue
+                name = authors[i - 1]
+                if name in selected:
+                    selected.remove(name)
+                else:
+                    selected.add(name)
+
+    return [a for a in authors if a in selected]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Analyse d'emoji dans un export WhatsApp.")
     parser.add_argument('file', nargs='?', default='Discussion WhatsApp avec La communauté.txt',
@@ -116,17 +201,22 @@ def main():
         print("Aucun message parse : vérifiez le format du fichier.")
         return
 
-    first, last = messages[0][0], messages[-1][0]
-    days = (last - first).days + 1
-    total = count_emoji(messages, args.emoji, start=start, end=end)
-    print(f"Période : {first.strftime(DATE_FORMAT)} -> {last.strftime(DATE_FORMAT)} ({days} jours)")
-    print(f"Total occurrences de {args.emoji} : {total}")
+    # Période et membres choisis interactivement par l'utilisateur
+    start, end = ask_study_period(messages)
+    members = ask_members(messages, preselected=[m.strip() for m in args.membres.split(',') if m.strip()])
+    if not members:
+        print("Aucun membre sélectionné, rien à analyser.")
+        return
 
-    members = [m.strip() for m in args.membres.split(',') if m.strip()]
+    period_msgs = [(d, a, m) for d, a, m in messages if start <= d <= end]
+    days = (end - start).days + 1
+    total = count_emoji(period_msgs, args.emoji)
+    print(f"Période d'étude : {start.strftime(DATE_FORMAT)} -> {end.strftime(DATE_FORMAT)} ({days} jours)")
+    print(f"Total occurrences de {args.emoji} : {total}")
     for member in members:
-        occurrences = count_emoji(messages, args.emoji, member=member, start=start, end=end)
+        occurrences = count_emoji(period_msgs, args.emoji, member=member)
         print(f"  {member} : {occurrences}, soit {occurrences / days:.2f} par jour")
-        plot_member(count_by_day(messages, args.emoji, member), member, args.emoji)
+        plot_member(count_by_day(period_msgs, args.emoji, member), member, args.emoji)
 
 
 if __name__ == '__main__':
