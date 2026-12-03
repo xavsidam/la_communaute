@@ -118,12 +118,12 @@ def plot_member(counts_by_day, member, emoji):
         cumulative.append(total)
 
     fig, ax = plt.subplots(figsize=(10, 6))
-    ax.plot(dates, values, marker='o', label=f"{emoji} par jour")
+    ax.plot(dates, values, marker='o', label='Occurrences par jour')
     ax.plot(dates, [total / len(values)] * len(values), linestyle='--',
             color='green', label='Moyenne par jour')
     ax.set_xlabel('Dates')
-    ax.set_ylabel(f"Nombre de {emoji}")
-    ax.set_title(f"Occurrences de {emoji} par jour pour {member}")
+    ax.set_ylabel("Nombre d'occurrences")
+    ax.set_title(f"Occurrences de l'emoji par jour pour {member}")
     ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=5, maxticks=10))
     ax.tick_params(axis='x', rotation=45)
     ax.legend(loc='upper left')
